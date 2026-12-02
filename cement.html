@@ -164,12 +164,12 @@ function hint(){const q=id=>num($('#'+id)?.value),T={cv:0,pc:0,pb:0,cn:0,uv:0,un
   const e=$('#ht');if(e)e.innerHTML=`移工 ${T.w} 工（$${(T.w*S.wage).toLocaleString()}）・垂流支 ${T.cv}（組模1垂流已用 ${f1(T.uv)} 包，標準 ${f1(T.cv*S.std.v)}，${d(T.uv,T.cv*S.std.v)}）${T.pc?`；新組模1 ${T.pc} 支（已先扣 ${f1(T.pb)} 包）`:''}<br>不垂流支 ${T.cn}，用 ${f1(T.un)} 包（標準 ${f1(T.cn*S.std.n)}，${d(T.un,T.cn*S.std.n)}）`}
 // 比對時不管欄位順序（Google 傳輸時會打亂 key 順序）
 const cj=v=>JSON.stringify(v,(k,o)=>o&&typeof o==='object'&&!Array.isArray(o)?Object.keys(o).sort().reduce((r,k2)=>(r[k2]=o[k2],r),{}):o);
-async function put(id,x){const j=await gpostR({action:'day',date:id,doc:x});if(!j)throw new Error('cloud');
+async function put(id,x){const j=await gpostR({action:'day',date:id,doc:x});if(!j)throw new Error('雲端連線失敗：'+(lastErr||'原因不明'));
   let sv=null;if(typeof j.saved==='string'){try{sv=JSON.parse(j.saved)}catch(e){}}else{const c=await pullCloud();sv=c&&c.days[id]}  // 舊版後端沒有回傳 saved 時，退回讀整份
   if(!sv||cj(sv)!==cj(x))throw new Error('雲端寫入驗證失敗');D[id]=x}
 async function gpostR(o){const ok=await gpost(o);return ok?lastJ:null}
-let cloudBad=0,busy=false,lastJ=null;
-async function gpost(o){if(!S.gas)return false;try{const r=await cloudFetch(S.gas,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(o)}),j=await r.json();if(!j.ok)throw 0;lastJ=j;cloudBad=0;$('#sync').textContent='雲端硬碟已同步';return true}catch(e){cloudBad++;$('#sync').textContent='⚠ 雲端未儲存（暫存本機）';toast('⚠ 雲端硬碟儲存失敗，已暫存在本機');return false}}
+let cloudBad=0,busy=false,lastJ=null,lastErr='';
+async function gpost(o){if(!S.gas)return false;try{const r=await cloudFetch(S.gas,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(o)}),j=await r.json();if(!j.ok)throw new Error(j.error||'後端回傳失敗（未附原因）');lastJ=j;lastErr='';cloudBad=0;$('#sync').textContent='雲端硬碟已同步';return true}catch(e){cloudBad++;lastErr=(e&&e.message)||String(e);$('#sync').textContent='⚠ 雲端未儲存（暫存本機）';toast('⚠ 雲端硬碟儲存失敗：'+lastErr);return false}}
 async function pullCloud(first){try{const j=await(await cloudFetch(S.gas+'?what=days&_t='+Date.now()+'_'+Math.random(),{cache:'no-store'})).json();if(!j.ok||!j.days)throw 0;const dd={};Object.keys(j.days).forEach(k=>{let n=k;if(!/^\d{4}-\d\d-\d\d$/.test(k)){const t=new Date(k);if(isNaN(t))return;n=iso(t)}dd[n]=j.days[k]});j.days=dd;return j}catch(e){return null}}
 async function resync3d(){let bf={};
   try{const j=await(await cloudFetch(S.gas)).json();Object.keys(j.data||{}).forEach(st=>Object.keys(j.data[st]).forEach(n=>{const k=st+'_'+n,mt=(j.meta||{})[k]||[];if(j.data[st][n]!==0&&mt[1]!=='3D')bf[k]=[j.data[st][n],'','']}))}catch(e){toast('讀取雲端失敗');return}
@@ -243,7 +243,7 @@ function loanCard(){
   const ws=Object.keys(who);if(!ws.length)return `<div class="card"><h3 style="margin-top:0">借出／歸還</h3><div class="mut">目前沒有借還記錄。在「今日記錄」最下方可新增。</div></div>`;
   return `<div class="card wrap"><h3 style="margin-top:0">借出／歸還帳（依單位合併；不算進料、不請款；1包B2＝1包B1、1包A2＝1包A1）</h3><table><tr><th>單位</th><th>經手人</th><th>借出(包)</th><th>已還B1</th><th>已還B2</th><th>尚欠(包)</th></tr>${ws.map(w=>{const r=who[w],rt=r.A1+r.A2+r.B1+r.B2,ow=f1(r.o-rt);return `<tr><td>${esc(w)}</td><td style="text-align:left">${esc(r.ps.join('、'))}</td><td>${f1(r.o)}</td><td>${r.B1||''}</td><td>${r.B2||''}</td><td class="${ow>0?'low':'ok'}">${ow>0?ow:ow<0?'多還 '+(-ow):'已結清'}</td></tr>`}).join('')}</table>
   <h3>借還明細（點一下可到當天修改）</h3><table><tr><th>日期</th><th>類型</th><th>品牌</th><th>包數</th><th>經手人-單位</th></tr>${rs.reverse().map(([d,l])=>`<tr class="cl" onclick="cur='${d}';tab='rec';view()"><td>${md(d)}</td><td>${l.k==='ret'?'歸還':'借出'}</td><td>${NM[l.b]||l.b}</td><td>${l.n}</td><td>${esc(l.who||'')}</td></tr>`).join('')}</table></div>`}
-async function rmDay(d){const o=D[d];if(!(await gpost({action:'day',date:d,doc:null})))throw new Error('cloud');const check=await pullCloud();if(!check||Object.prototype.hasOwnProperty.call(check.days,d)){throw new Error('雲端刪除驗證失敗，請勿重複操作');}delete D[d]}
+async function rmDay(d){const o=D[d];if(!(await gpost({action:'day',date:d,doc:null})))throw new Error('雲端連線失敗：'+(lastErr||'原因不明'));const check=await pullCloud();if(!check||Object.prototype.hasOwnProperty.call(check.days,d)){throw new Error('雲端刪除驗證失敗，請勿重複操作');}delete D[d]}
 async function setIn(d,i){const x={...D[d],in:i},empty=Object.values(U(x)).every(n=>!n)&&K.every(k=>!num(i[k]))&&!x.note&&!(x.ln&&x.ln.length);if(empty)await rmDay(d);else await put(d,x)}
 async function saveI(d){const i={};K.forEach(k=>i[k]=num($('#ei_'+k).value));
   try{await setIn(d,i);editI='';toast('已修改進料');if(!db)strip();view()}catch(e){toast('修改失敗，請再試一次')}}
