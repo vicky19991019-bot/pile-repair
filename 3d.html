@@ -668,8 +668,9 @@ const counts=()=>{const c={0:0,1:0,5:0,7:0};LS[stage-1].forEach(s=>c[s]++);retur
 function paint(){PILES.forEach((p,i)=>{for(let j=0;j<NL;j++)segs[j].setColorAt(i,new THREE.Color(mode=='repair'?(j<4?PC[LS[j][i]]:NEU):DC[p[4]]))});segs.forEach(m=>m.instanceColor.needsUpdate=true);legend();cards();jHalfPaint()}
 // ── 交接樁分一半：在樁身外面包兩片半圓柱，朝滯洪池那半邊顯示滯洪池側狀態、另一半顯示建物側狀態（只在該層有水泥網站記錄時顯示）──
 var jHalfGroup=new THREE.Group();jHalfGroup.name='CDC_交接樁半邊';S.add(jHalfGroup);
-var jHalfGeo=new THREE.CylinderGeometry(.43,.43,1,12,1,false,-Math.PI/2,Math.PI),jHalfMat={};
-const jHM=c=>jHalfMat[c]||(jHalfMat[c]=lam(PC[c]));
+// 側面用不封頂的半圓柱；頂面另外放一片半圓蓋，略高於原樁頂，避免兩個面疊在同一高度閃爍破圖
+var jHalfGeo=new THREE.CylinderGeometry(.43,.43,1,16,1,true,-Math.PI/2,Math.PI),jCapGeo=new THREE.CircleGeometry(.43,16,Math.PI,Math.PI),jHalfMat={};
+const jHM=c=>{if(!jHalfMat[c]){jHalfMat[c]=lam(PC[c]);jHalfMat[c].side=THREE.DoubleSide}return jHalfMat[c]};
 function jPondDir(i){const p=PILES[i],a=PILES[Math.max(0,i-1)],b=PILES[Math.min(PILES.length-1,i+1)];
  let tx=b[1]-a[1],tz=b[2]-a[2];const L=Math.hypot(tx,tz)||1;tx/=L;tz/=L;let nx=-tz,nz=tx;
  const isPond=(x,z)=>cells.some(c=>(c.t==='pl'||c.t==='pr')&&x>c.xa&&x<c.xb&&z>c.za&&z<c.zb);
@@ -681,7 +682,9 @@ function jHalfPaint(){if(!jHalfGroup||!jHalfGeo)return;jHalfGroup.clear();if(mod
   if(jDirCache[i]==null)jDirCache[i]=jPondDir(i);const ang=jDirCache[i];
   for(let j=0;j<4;j++){const o=JSIDE[(j+1)+'_'+p[0]];if(!o||(!o.p&&!o.b))continue;
    const hi=Math.min(tp,-bd[j]),lo=Math.max(bt,-bd[j+1]);if(hi-lo<=.01)continue;
-   [['p',0],['b',Math.PI]].forEach(([s,rot])=>{const m=new THREE.Mesh(jHalfGeo,jHM(jCode(o[s])));m.position.set(p[1],(hi+lo)/2,p[2]);m.scale.set(1,hi-lo,1);m.rotation.y=ang+rot;m.castShadow=true;m.userData.pileIndex=i;jHalfGroup.add(m)})}})}
+   [['p',0],['b',Math.PI]].forEach(([s,rot])=>{const mt=jHM(jCode(o[s])),g=new THREE.Group();g.position.set(p[1],(hi+lo)/2,p[2]);g.rotation.y=ang+rot;
+    const m=new THREE.Mesh(jHalfGeo,mt);m.scale.set(1,hi-lo+.004,1);m.castShadow=true;g.add(m);
+    const c=new THREE.Mesh(jCapGeo,mt);c.rotation.x=-Math.PI/2;c.position.y=(hi-lo)/2+.015;g.add(c);g.userData.pileIndex=i;jHalfGroup.add(g)})}})}
 function legend(){const c=counts();document.getElementById('lg').innerHTML=mode=='repair'?
  '<b>第'+stage+'層補樁</b><i style="background:#45d17c"></i>已補完 '+c[1]+'<i style="background:#ff6b6b"></i>已補兩次 '+c[5]+(c[7]?'<i style="background:#ffc247"></i>修補中 '+c[7]:'')+'<i style="background:#c2cbdc"></i>未標記 '+c[0]+(tpShow?'<i style="background:#e0262b"></i>試驗管 '+TEST_PIPES.length+' 支':'')+'<br><b>分區</b><i style="background:#8fdcab"></i>完成<i style="background:#ffb36b"></i>進行中<i style="background:#f3f5f9;border:1px solid #ccd"></i>未開挖<i style="background:#9cc8ff"></i>預覽<br><small>移工會自動站在最新補樁位置；拖曳怪手到新格＝原格完成、新格開挖</small>':
  '<b>樁底高程</b>'+Object.keys(DC).sort((a,b)=>a-b).map(k=>'<i style="background:#'+DC[k].toString(16).padStart(6,'0')+'"></i>GL'+(k/100).toFixed(2)+'m('+dcnt[k]+'支)').join('')}
