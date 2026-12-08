@@ -579,7 +579,7 @@ function cementStockFromCloud(data){
  return st;
 }
 // ── 交接樁兩側（從水泥網站的施工記錄推算；填寫時選滯洪池側或建物側，舊記錄沒選的依先後：先滯洪池側、再建物側）──
-const JN_DEF='198-211.459-487',JSD={p:'滯洪池側',b:'建物側'};let JSET=new Set(),JSIDE={};
+const JN_DEF='198-221.459-487',JSD={p:'滯洪池側',b:'建物側'};let JSET=new Set(),JSIDE={};
 function jParse(t){const r=new Set();String(t||'').split(/[.,，、;；\s]+/).forEach(x=>{x=x.replace(/^[Pp]/,'');const m=x.match(/^(\d+)[-~－～](\d+)$/);if(m){let a=+m[1],b=+m[2];if(a>b)[a,b]=[b,a];if(b-a<=300)for(let k=a;k<=b;k++)r.add(k)}else if(/^\d+$/.test(x))r.add(+x)});return[...r]}
 const jOpen=e=>e&&e.k==='q1'&&!e.done;
 function jAuto(o,f){if(f==='q2'){if(jOpen(o.p))return'p';if(jOpen(o.b))return'b'}return !o.p?'p':!o.b?'b':'p'}
