@@ -112,6 +112,25 @@ function U(x){const r={w:0,cv:0,pc:0,cn:0,A1:0,A2:0,B1:0,B2:0,vu:0};Object.value
 function pmList(c0){const z=new Set(['']),d=new Date();for(let k=-1;k<=8;k++)z.add(iso(new Date(d.getFullYear(),d.getMonth()+k,1)).slice(0,7));if(c0)z.add(c0);return[...z].sort()}
 const pmL=m=>m?m.replace('-','年')+'月':'未計價';
 function parseP(t){const r=new Set();String(t||'').split(/[.,，、;；\s]+/).forEach(x=>{x=x.replace(/^[Pp]/,'');let m=x.match(/^(\d+)[-~－～](\d+)$/);if(m){let a=+m[1],b=+m[2];if(a>b)[a,b]=[b,a];if(b-a<=300)for(let k=a;k<=b;k++)r.add(k)}else if(/^\d+$/.test(x))r.add(+x)});return[...r].sort((a,b)=>a-b)}
+// ── 交接樁（滯洪池與建物交接處，兩側都要補）：同一層可填兩次，填寫時自己選是滯洪池側還是建物側 ──
+const JN_DEF='198-211.459-487',SD={p:'滯洪池側',b:'建物側'};
+const sideNm=s=>SD[s]||'';
+const jSet=()=>new Set(parseP(S.jn==null?JN_DEF:S.jn));
+const jOpen=e=>e&&e.k==='q1'&&!e.done;
+// 沒選側別時的預設：組模2 接在有組模1 待補的那一側；其他先滯洪池側、再建物側
+function autoSide(o,f){o=o||{};if(f==='q2'){if(jOpen(o.p))return'p';if(jOpen(o.b))return'b'}return !o.p?'p':!o.b?'b':'p'}
+// 依日期走訪所有記錄：交接樁記下兩側各自的狀態；一般樁記下填過的日期（重複提醒用）
+function walkSides(skip){const js=jSet(),m={},at={},seen={};
+  Object.keys(D).sort().forEach(d=>{if(d===skip)return;const x=D[d],st=+x.stg||+S.stage||1;
+    Object.entries(x.g||{}).forEach(([t,r])=>['q2','gp','q1'].forEach(f=>parseP(r[f]).forEach(n=>{const k=st+'_'+n;
+      if(f!=='q2')(seen[k]=seen[k]||[]).push(d);
+      if(!js.has(n))return;const o=m[k]=m[k]||{},s=(r.sd&&SD[r.sd[f]])?r.sd[f]:autoSide(o,f);at[d+'|'+t+'|'+f+'|'+n]=s;
+      if(f==='q2'){if(jOpen(o[s])){o[s].done=true;o[s].d2=d}else o[s]={k:'q2',d,t,done:true}}
+      else o[s]={k:f,d,t,done:f==='gp'}})))});
+  return{m,at,js,seen}}
+// 明細／匯出用：列出這天這組的交接樁各算哪一側
+function sideTxt(W,d,t,o){const g={};['gp','q1','q2'].forEach(f=>parseP(o[f]).forEach(n=>{const s=W.at[d+'|'+t+'|'+f+'|'+n];if(!s)return;(g[s]=g[s]||[]).push(n)}));
+  return Object.keys(g).map(s=>fmtP([...new Set(g[s])].sort((a,b)=>a-b))+' '+sideNm(s)).join('、')}
 const fmtP=a=>{const r=[];let i=0;while(i<a.length){let j=i;while(j+1<a.length&&a[j+1]===a[j]+1)j++;r.push(j>i?a[i]+'~'+a[j]:String(a[i]));i=j+1}return r.join('.')};
 function lastP(t,d){let m=0;Object.keys(D).filter(k=>k<d).forEach(k=>{const o=D[k].g?.[t];if(!o)return;[...parseP(o.gp),...parseP(o.q1)].forEach(x=>{if(x>m)m=x})});return m}
 function autoGP(k){const t=TEAMS[k],p='t'+k,g=$('#'+p+'gp'),n=Math.floor(num($('#'+p+'cn').value)),L=lastP(t,cur),sp=$('#'+p+'gpv');
@@ -128,19 +147,19 @@ function addLn(){$('#lnb').insertAdjacentHTML('beforeend',lnRow())}
 function rec(){const x=D[cur]||{},i=x.in||{},g=G(x),v=n=>n?n:'';
   const inp=(id,val,ph)=>`<input id="${id}" type="number" inputmode="decimal" min="0" step="any" value="${v(val)}" ${ph?`placeholder="${ph}"`:''} oninput="hint()">`;
   const pin=(id,val,cid)=>{const a=parseP(val);return `<label>樁號（例：10.12.13.15 或 10-13）<input id="${id}" type="text" inputmode="decimal" autocomplete="off" value="${esc(val||'')}" placeholder="10.12.13.15" oninput="pf('${id}','${cid}')"><span class="mut" id="${id}v">${a.length?'共 '+a.length+' 支：'+fmtP(a):''}</span></label>`};
-  const team=(t,k)=>{const o=g[t]||{},a=V(o),p='t'+k,pd=pend(t,cur);PD[k]=pd;
+  const team=(t,k)=>{const o=g[t]||{},a=V(o),p='t'+k,pd=pend(t,cur);PD[k]=pd;const sb=f=>`<div id="${p}${f}S" data-v="${esc(o.sd?.[f]||'')}"></div>`;
     const p1=a.p1||'',sg=num(o.cn)>0||num(o.B1)+num(o.B2)>0,s1=a.c1>0||a.a11+a.a21>0,s2=a.c2>0||a.m1+a.m2>0;
     return `<div class="team" style="--tc:${TC[t]}"><div class="th">${t}</div>
     <div class="grid"><label>移工人數（工）${inp(p+'w',o.w)}</label></div>
     <div class="sb2">一般組模・不垂流（直接補完，算支數）</div>
-    <div class="grid">${pin(p+'gp',o.gp,p+'cn')}<label>支數（輸入後自動帶入樁號）<input id="${p}cn" type="number" inputmode="numeric" min="0" step="1" value="${v(o.cn)}" oninput="autoGP(${k})"><span class="mut">${lastP(t,cur)?'上次做到 P'+lastP(t,cur)+'，下一支 P'+(lastP(t,cur)+1):'尚無先前樁號'}</span></label></div>
+    <div class="grid">${pin(p+'gp',o.gp,p+'cn')}<label>支數（輸入後自動帶入樁號）<input id="${p}cn" type="number" inputmode="numeric" min="0" step="1" value="${v(o.cn)}" oninput="autoGP(${k})"><span class="mut">${lastP(t,cur)?'上次做到 P'+lastP(t,cur)+'，下一支 P'+(lastP(t,cur)+1):'尚無先前樁號'}</span></label></div>${sb('gp')}
     <div id="vg${k}" ${sg?'':'hidden'}><div class="grid" style="margin-top:8px"><label>B1優泥${inp(p+'B1',o.B1)}</label><label>B2櫻王${inp(p+'B2',o.B2)}</label></div></div>
     <div class="sb2">組模1・垂流（第一次補，先不計支數）</div>
-    <div class="grid">${pin(p+'q1',o.q1,p+'c1')}<label>新補支數${inp(p+'c1',a.c1)}</label></div>
+    <div class="grid">${pin(p+'q1',o.q1,p+'c1')}<label>新補支數${inp(p+'c1',a.c1)}</label></div>${sb('q1')}
     <div id="v1${k}" ${s1?'':'hidden'}><div class="grid" style="margin-top:8px"><label>A1藍款${inp(p+'x1',a.a11)}</label><label>A2橘款${inp(p+'y1',a.a21)}</label></div></div>
     <div class="sb2">組模2・不垂流（第二次補，完成才計支數）</div>
     ${pd.n>0?`<div class="sg">組模1尚有 <b>${pd.n}</b> 支待補第2次${pd.pl?'（樁號 <b>'+pd.pl+'</b>）':''}（垂流已用 ${pd.a} 包）<button type="button" onclick="sug(${k})">帶入${pd.pl?'樁號與':''} ${pd.n} 支</button></div>`:''}
-    <div class="grid" style="margin-top:8px">${pin(p+'q2',o.q2,p+'c2')}<label>完成支數${inp(p+'c2',a.c2,pd.n>0?'建議 '+pd.n:'')}</label></div>
+    <div class="grid" style="margin-top:8px">${pin(p+'q2',o.q2,p+'c2')}<label>完成支數${inp(p+'c2',a.c2,pd.n>0?'建議 '+pd.n:'')}</label></div>${sb('q2')}
     <div id="v2${k}" ${s2?'':'hidden'}><div class="grid" style="margin-top:8px"><label>B1優泥${inp(p+'m1',a.m1)}</label><label>B2櫻王${inp(p+'m2',a.m2)}</label><input id="${p}p1" type="hidden" value="${v(p1)}" ${p1?'data-t="1"':''}></div></div>
     <div class="hint" id="h${k}"></div></div>`};
   return `<div class="card"><div class="row"><button onclick="go(-1)">‹</button><input type="date" id="dt" value="${cur}" onchange="cur=this.value;arm=false;view()"><button onclick="go(1)">›</button>
@@ -151,7 +170,23 @@ function rec(){const x=D[cur]||{},i=x.in||{},g=G(x),v=n=>n?n:'';
   <h3>借出／歸還（其他單位借用，不算進料、不算施工用量）</h3><div id="lnb">${(x.ln||[]).map(lnRow).join('')}</div><button type="button" onclick="addLn()">＋ 新增一筆借出／歸還</button>
   <h3>備註</h3><input id="nt" value="${esc(x.note)}" placeholder="選填">
   <div class="row" style="margin-top:14px"><button class="pri" onclick="save()">儲存這天</button>${D[cur]?`<button class="ghost" id="dl" onclick="del()">刪除這天</button>`:''}</div></div>`}
-function hint(){const q=id=>num($('#'+id)?.value),T={cv:0,pc:0,pb:0,cn:0,uv:0,un:0,w:0};
+// 今日記錄：樁號裡有交接樁時，跳出「哪一側」選單（預設依之前記錄推算，可自己改）；一般樁同一層重複填寫時提醒
+const JF=[['gp','一般'],['q1','組模1'],['q2','組模2']];
+function jHint(k,W){const p='t'+k,st=+(D[cur]?.stg)||+S.stage||1,msg=[],warn=[];
+  JF.forEach(([f,lb])=>{const box=$('#'+p+f+'S');if(!box)return;const ns=parseP($('#'+p+f)?.value),jn=ns.filter(n=>W.js.has(n));
+    if(!jn.length){box.innerHTML='';return}
+    const o=W.m[st+'_'+jn[0]];let sel=box.querySelector('select');
+    if(!sel){const v=SD[box.dataset.v]?box.dataset.v:autoSide(o,f);box.innerHTML=`<label class="mut" style="flex-direction:row;align-items:center;gap:6px;margin-top:6px">🔀 交接樁 ${fmtP(jn)} 補的是<select style="width:auto" onchange="this.dataset.u='1';hint()">${Object.keys(SD).map(s=>`<option value="${s}" ${s===v?'selected':''}>${SD[s]}</option>`).join('')}</select></label>`;
+      sel=box.querySelector('select');if(SD[box.dataset.v])sel.dataset.u='1'}
+    else{if(sel.dataset.u!=='1')sel.value=autoSide(o,f);const l=sel.parentNode.firstChild;if(l&&l.nodeType===3)l.textContent='🔀 交接樁 '+fmtP(jn)+' 補的是'}
+    const s=sel.value;jn.forEach(n=>{const e=(W.m[st+'_'+n]||{})[s];
+      if(f==='q2'){if(e&&!jOpen(e))warn.push('P'+n+' '+SD[s]+'沒有待補第2次的組模1')}
+      else if(e)warn.push('P'+n+' '+SD[s]+'第'+st+'層已在 '+md(e.d)+' 記錄過')});
+    msg.push(lb+' '+fmtP(jn)+'→'+SD[s]);
+    ns.filter(n=>!W.js.has(n)&&f!=='q2'&&W.seen[st+'_'+n]).forEach(n=>warn.push('P'+n+' 第'+st+'層已在 '+md(W.seen[st+'_'+n][0])+' 記錄過'))});
+  JF.forEach(([f])=>{if(f==='q2')return;const box=$('#'+p+f+'S');if(box&&box.innerHTML)return;parseP($('#'+p+f)?.value).filter(n=>!W.js.has(n)&&W.seen[st+'_'+n]).forEach(n=>warn.push('P'+n+' 第'+st+'層已在 '+md(W.seen[st+'_'+n][0])+' 記錄過'))});
+  return [msg.length?`<span style="color:#2563a8">🔀 交接樁：${msg.join('；')}</span>`:'',warn.length?`<b class="none">⚠ ${[...new Set(warn)].join('、')}，請確認不是重複輸入</b>`:''].filter(Boolean).join('<br>')}
+function hint(){const q=id=>num($('#'+id)?.value),T={cv:0,pc:0,pb:0,cn:0,uv:0,un:0,w:0},W=walkSides(cur);
   const d=(a,b)=>Math.abs(a-b)<1e-9?'吻合':(a>b?'超用 ':'少用 ')+f1(Math.abs(a-b))+' 包';
   TEAMS.forEach((t,k)=>{const p='t'+k,cn=q(p+'cn'),gB=q(p+'B1')+q(p+'B2'),c1=q(p+'c1'),u1=q(p+'x1')+q(p+'y1'),c2=q(p+'c2'),m=q(p+'m1')+q(p+'m2'),on2=c2>0||m>0;
     const pe=$('#'+p+'p1'),pd=PD[k]||{n:0,a:0};
@@ -160,7 +195,7 @@ function hint(){const q=id=>num($('#'+id)?.value),T={cv:0,pc:0,pb:0,cn:0,uv:0,un
     if(on2){T.cv+=c2;T.uv+=p1}T.pc+=c1;T.pb+=u1;T.cn+=cn+c2;T.un+=gB+m;T.w+=q(p+'w');
     const a=$('#vg'+k),b=$('#v1'+k),c=$('#v2'+k);if(a)a.hidden=!(cn>0||gB>0);if(b)b.hidden=!(c1>0||u1>0);if(c)c.hidden=!on2;
     const h=$('#h'+k);if(!h)return;
-    h.innerHTML=[(c1||u1)?`組模1：垂流 ${c1} 支，已用 ${f1(u1)} 包（先扣庫存，組模2完成才計支數）`:'',on2?`組模2 完成 ${c2} 支：垂流（組模1）已用 ${f1(p1)} 包・標準 ${f1(c2*S.std.v)}（${d(p1,c2*S.std.v)}）`:'',(cn+c2>0||gB+m>0)?`不垂流合計 ${cn+c2} 支（一般 ${cn}＋組模2 ${c2}）：實際 ${f1(gB+m)} 包・標準 ${f1((cn+c2)*S.std.n)}（${d(gB+m,(cn+c2)*S.std.n)}）`:''].filter(Boolean).join('<br>')});
+    h.innerHTML=[jHint(k,W),(c1||u1)?`組模1：垂流 ${c1} 支，已用 ${f1(u1)} 包（先扣庫存，組模2完成才計支數）`:'',on2?`組模2 完成 ${c2} 支：垂流（組模1）已用 ${f1(p1)} 包・標準 ${f1(c2*S.std.v)}（${d(p1,c2*S.std.v)}）`:'',(cn+c2>0||gB+m>0)?`不垂流合計 ${cn+c2} 支（一般 ${cn}＋組模2 ${c2}）：實際 ${f1(gB+m)} 包・標準 ${f1((cn+c2)*S.std.n)}（${d(gB+m,(cn+c2)*S.std.n)}）`:''].filter(Boolean).join('<br>')});
   const e=$('#ht');if(e)e.innerHTML=`移工 ${T.w} 工（$${(T.w*S.wage).toLocaleString()}）・垂流支 ${T.cv}（組模1垂流已用 ${f1(T.uv)} 包，標準 ${f1(T.cv*S.std.v)}，${d(T.uv,T.cv*S.std.v)}）${T.pc?`；新組模1 ${T.pc} 支（已先扣 ${f1(T.pb)} 包）`:''}<br>不垂流支 ${T.cn}，用 ${f1(T.un)} 包（標準 ${f1(T.cn*S.std.n)}，${d(T.un,T.cn*S.std.n)}）`}
 // 比對時不管欄位順序（Google 傳輸時會打亂 key 順序）
 const cj=v=>JSON.stringify(v,(k,o)=>o&&typeof o==='object'&&!Array.isArray(o)?Object.keys(o).sort().reduce((r,k2)=>(r[k2]=o[k2],r),{}):o);
@@ -179,7 +214,7 @@ async function restoreG(){if(!S.gas){toast('尚未設定網址');return}
     if(!ks.length){toast('雲端硬碟裡還沒有備份');return}
     if(!confirm('將從雲端硬碟還原 '+ks.length+' 天資料，同日期會被覆蓋，確定嗎？'))return;
     for(const d of ks)await put(d,j.days[d]);toast('已還原 '+ks.length+' 天');if(!db)strip();view()}catch(e){toast('還原失敗')}}
-function derive(){const m={};Object.keys(D).sort().forEach(d=>{const x=D[d],st=+x.stg||+S.stage||1;Object.entries(x.g||{}).forEach(([t,r])=>{const A=(a,v,l)=>parseP(a).forEach(n=>m[st+'_'+n]=[v,d,t+'・'+l]);A(r.gp,1,'一般組模');A(r.q1,7,'組模1(第一次)');A(r.q2,5,'組模2(已補兩次)')})});return m}
+function derive(){const m={},W=walkSides();Object.keys(D).sort().forEach(d=>{const x=D[d],st=+x.stg||+S.stage||1;Object.entries(x.g||{}).forEach(([t,r])=>{const A=(a,f,v,l)=>parseP(a).forEach(n=>{const sd=W.at[d+'|'+t+'|'+f+'|'+n];m[st+'_'+n]=[v,d,t+'・'+l+(sd?'・'+sideNm(sd):'')]});A(r.gp,'gp',1,'一般組模');A(r.q1,'q1',7,'組模1(第一次)');A(r.q2,'q2',5,'組模2(已補兩次)')})});return m}
 async function sync3d(before,all){const u=S.gas;if(!u)return'';const a=derive(),b={},job={};
   const add=(st,v,d,src,n)=>{const k=[st,v,d,src].join('|');(job[k]=job[k]||{stage:+st,status:v,date:d,source:src,piles:[]}).piles.push(+n)};
   Object.keys(a).forEach(k=>{const o=before[k];if(all||!o||o[0]!==a[k][0]||o[1]!==a[k][1]||o[2]!==a[k][2]||a[k][1]===cur){const[st,n]=k.split('_');add(st,a[k][0],a[k][1],a[k][2],n)}});
@@ -194,6 +229,7 @@ async function save(){if(busy)return;busy=true;const before=derive(),q=id=>num($
     const pv=id=>fmtP(parseP($('#'+id)?.value));
     const r={gp:pv(p+'gp'),q1:pv(p+'q1'),q2:pv(p+'q2'),w:q(p+'w'),cn:q(p+'cn'),B1:q(p+'B1'),B2:q(p+'B2'),c1:q(p+'c1'),a11:q(p+'x1'),a21:q(p+'y1'),c2,m1:q(p+'m1'),m2:q(p+'m2'),p1:on2?q(p+'p1'):0};
     if(ov&&!ov.nf&&(ov.a12||ov.a22)){r.a12=ov.a12;r.a22=ov.a22}
+    const sd={};JF.forEach(([f])=>{const e=$('#'+p+f+'S select');if(e)sd[f]=e.value});if(Object.keys(sd).length)r.sd=sd;
     if(Object.values(r).some(n=>n))x.g[t]=r});
   K.forEach(k=>x.in[k]=q('i'+k));
   const ln=[...document.querySelectorAll('#lnb .lnr')].map(r=>({k:r.querySelector('.lk').value,b:r.querySelector('.lb').value,n:num(r.querySelector('.ln').value),who:r.querySelector('.lw').value.trim()})).filter(l=>l.n>0);
@@ -259,14 +295,15 @@ function list(){const ds=sel().sort().reverse(),amt=w=>w?(num(w)*S.wage).toLocal
   <span class="mut">1工＝$${S.wage.toLocaleString()}</span><span style="flex:1"></span><span class="mut">將下表所有日期標記為</span><select id="bm" style="width:auto">${pmList('').slice(1).map(m=>`<option value="${m}" ${m===cm?'selected':''}>${pmL(m)}計價完畢</option>`).join('')}<option value="">未計價（清除標記）</option></select><button onclick="bulk()">套用</button></div></div>`;
   if(!ds.length)return head+'<div class="card mut">這個條件下沒有記錄。</div>';
   const Z=()=>({w:0,cv:0,pc:0,cn:0,A1:0,A2:0,B1:0,B2:0,vu:0}),T=Z(),TT={};
-  const pileTxt=g=>Object.entries(g).map(([n,o])=>{const a=[];if(o.gp)a.push('一般 '+fmtP(parseP(o.gp)));if(o.q1)a.push('組模1 '+fmtP(parseP(o.q1)));if(o.q2)a.push('組模2 '+fmtP(parseP(o.q2)));return a.length?(Object.keys(g).length>1?n+'：':'')+a.join('｜'):''}).filter(Boolean).join('；');
+  const W=walkSides();
+  const pileTxt=(g,d)=>Object.entries(g).map(([n,o])=>{const a=[];if(o.gp)a.push('一般 '+fmtP(parseP(o.gp)));if(o.q1)a.push('組模1 '+fmtP(parseP(o.q1)));if(o.q2)a.push('組模2 '+fmtP(parseP(o.q2)));const sd=sideTxt(W,d,n,o);if(sd)a.push('交接 '+sd);return a.length?(Object.keys(g).length>1?n+'：':'')+a.join('｜'):''}).filter(Boolean).join('；');
   const ptd=t=>`<td style="text-align:left;white-space:normal;min-width:150px">${esc(t)}</td>`;
   const cells=o=>`<td>${o.w||''}</td><td>${amt(o.w)}</td><td class="vl">${o.cv||''}${o.pc?`<span class="mut">（待${o.pc}）</span>`:''}</td><td>${o.A1||''}</td><td>${o.A2||''}</td><td class="vl">${o.cn||''}</td><td>${o.B1||''}</td><td>${o.B2||''}</td>`;
   const dif=o=>(o.cv||o.cn||o.vu||o.B1||o.B2)?`垂${f1(o.vu-o.cv*S.std.v)}／不${f1(o.B1+o.B2-o.cn*S.std.n)}`:'';
   const rows=ds.map(d=>{const x=D[d],g=G(x),u=U(x),names=Object.keys(g),gn={},oc=`onclick="cur='${d}';tab='rec';view()"`;
     names.forEach(n=>gn[n]=N(g[n]));for(const k in T)T[k]+=u[k];
     names.forEach(n=>{TT[n]=TT[n]||Z();for(const k in TT[n])TT[n][k]+=gn[n][k]});
-    let h=`<tr class="cl" ${oc}><td>${md(d)}</td><td>${esc(names.join(' '))}</td>${cells(u)}<td class="vl">${dif(u)}</td>${ptd(pileTxt(g))}<td>${pmL(x.pm)}</td></tr>`;
+    let h=`<tr class="cl" ${oc}><td>${md(d)}</td><td>${esc(names.join(' '))}</td>${cells(u)}<td class="vl">${dif(u)}</td>${ptd(pileTxt(g,d))}<td>${pmL(x.pm)}</td></tr>`;
     if(names.length>1)h+=names.map(n=>`<tr class="sub cl" ${oc}><td></td><td>└ ${esc(n)}</td>${cells(gn[n])}<td class="vl">${dif(gn[n])}</td><td></td><td></td></tr>`).join('');
     return h}).join('');
   const tn=TEAMS.filter(n=>TT[n]),H='<th>工數</th><th>金額($)</th><th class="vl">垂流支</th><th>A1</th><th>A2</th><th class="vl">不垂流支</th><th>B1</th><th>B2</th><th class="vl">用量差異</th>';
@@ -282,13 +319,14 @@ async function saveFile(fn,data){let dl=null;try{dl=await window.claude.use('dow
   if(dl){await dl.save({filename:fn,data});return}
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=fn;document.body.appendChild(a);a.click();a.remove()}
 async function exportX(){
-  const ds=sel().sort(),L=d=>d+'（'+wd(d)+'）',c=calc(),V=vend(ds),W=w=>num(w)*S.wage;
+  const ds=sel().sort(),L=d=>d+'（'+wd(d)+'）',c=calc(),VD=vend(ds),W=w=>num(w)*S.wage;
   const sd=o=>[r2(o.cv*S.std.v),r2(o.cn*S.std.n),r2(o.vu-o.cv*S.std.v),r2(o.B1+o.B2-o.cn*S.std.n)];
   const A=[['日期','工數','金額($)','垂流支數(已完成)','待第2次垂流支數','A1使用','A2使用','不垂流支數','B1使用','B2使用','垂流標準用量','不垂流標準用量','垂流差異','不垂流差異','計價月份','備註']];
-  const B=[['日期','組別','工數','金額($)','垂流支數(組模2完成)','組模1新補支數','A1(組模1)','A2(組模1)','組模2 B1','組模2 B2','組模1垂流已用合計','一般不垂流支數','一般 B1','一般 B2','不垂流支數合計','B1合計','B2合計','垂流標準用量','不垂流標準用量','垂流差異','不垂流差異','一般樁號','組模1樁號','組模2樁號']];
+  const B=[['日期','組別','工數','金額($)','垂流支數(組模2完成)','組模1新補支數','A1(組模1)','A2(組模1)','組模2 B1','組模2 B2','組模1垂流已用合計','一般不垂流支數','一般 B1','一般 B2','不垂流支數合計','B1合計','B2合計','垂流標準用量','不垂流標準用量','垂流差異','不垂流差異','一般樁號','組模1樁號','組模2樁號','交接樁側別']];
+  const JW=walkSides();
   ds.forEach(d=>{const x=D[d],u=U(x);A.push([L(d),u.w,W(u.w),u.cv,u.pc,u.A1,u.A2,u.cn,u.B1,u.B2,...sd(u),D[d].pm||'未計價',x.note||'']);
-    Object.entries(G(x)).forEach(([n,o])=>{const a=V(o),m=N(o);B.push([L(d),n,m.w,W(m.w),m.cv,m.pc,m.A1,m.A2,a.m1,a.m2,a.p1,num(o.cn),num(o.B1),num(o.B2),m.cn,m.B1,m.B2,...sd(m),o.gp||'',o.q1||'',o.q2||''])})});
-  const C=[['廠商','垂流(包)','不垂流(包)','合計(包)','垂流單價','不垂流單價','金額'],...V.rows,V.tot];
+    Object.entries(G(x)).forEach(([n,o])=>{const a=V(o),m=N(o);B.push([L(d),n,m.w,W(m.w),m.cv,m.pc,m.A1,m.A2,a.m1,a.m2,a.p1,num(o.cn),num(o.B1),num(o.B2),m.cn,m.B1,m.B2,...sd(m),o.gp||'',o.q1||'',o.q2||'',sideTxt(JW,d,n,o)])})});
+  const C=[['廠商','垂流(包)','不垂流(包)','合計(包)','垂流單價','不垂流單價','金額'],...VD.rows,VD.tot];
   const I=[['日期',...VEN.flatMap(([,n])=>[n+'垂流',n+'不垂流']),'金額($)','計價月份'],...ds.filter(d=>iq(D[d])>0).sort().map(d=>[L(d),...K.map(k=>num(D[d].in?.[k])),iamt(D[d]),D[d].ipm||'未計價'])];
   const P=[['計價月份','日數','工數','金額($)'],...pmSum(ds).map(r=>[r.k||'未計價',r.d,r.w,r.w*S.wage])];
   const E=[['品項','目前庫存(包)','7天警戒門檻','近7天日均','剩餘可用天數','建議補貨(包)','狀態'],...BR.map(b=>{const r=c[b];return[NM[b],r2(r.stock),r.act?r2(r.thr):'',r.act?r2(r.avg):'',r.left==null?'':r2(r.left),r.act?r.sug:'',ST[r.s]]})];
@@ -306,11 +344,12 @@ function sett(){const inp=(id,v)=>`<input id="${id}" type="number" step="any" va
   <h3>廠商單價（元／包）</h3><div class="grid">${VEN.map(([k,n])=>`<label>${n}・垂流${inp('p'+k+'v',S.price[k].v)}</label><label>${n}・不垂流${inp('p'+k+'n',S.price[k].n)}</label>`).join('')}</div>
   <h3>標準用量（包／支）</h3><div class="grid"><label>垂流${inp('sv',S.std.v)}</label><label>不垂流${inp('sn',S.std.n)}</label></div>
   <h3>3D 同步</h3><div class="grid"><label>補樁階段（第幾層）<select id="stg">${[1,2,3,4].map(i=>`<option value="${i}" ${(+S.stage||1)===i?'selected':''}>第${i}層</option>`).join('')}</select></label></div><input type="hidden" id="gas" value="${esc(S.gas||'')}"><div class="mut">雲端連線：使用登入帳號的安全內部連線</div>
+  <label class="mut" style="display:block;margin-top:10px">交接樁號（滯洪池與建物交接處，兩側都要補；同一層可填兩次，填寫時選是滯洪池側或建物側。總支數不變，工數兩側各算1支）<input id="jn" type="text" value="${esc(S.jn==null?JN_DEF:S.jn)}" placeholder="198-211.459-487"></label>
   <div class="row" style="margin-top:8px"><button onclick="restoreG()">從雲端硬碟還原資料</button><button onclick="resync3d()">重新同步全部樁號到 3D</button><span class="mut">每次儲存會自動備份到「樁頭修補」資料夾的試算表</span></div>
   <h3>工資（元／工）</h3><div class="grid"><label>1工 ＝${inp('wg',S.wage)}</label></div>
   <div class="row" style="margin-top:14px"><button class="pri" onclick="saveS()">儲存設定</button></div></div>`}
 async function saveS(){const g=id=>num($('#'+id).value);
-  const n={baseDate:$('#bd').value||S.baseDate,base:{},price:{},std:{v:g('sv'),n:g('sn')},wage:g('wg')||2700,stage:+$('#stg').value||1,gas:$('#gas').value.trim()};
+  const n={baseDate:$('#bd').value||S.baseDate,base:{},price:{},std:{v:g('sv'),n:g('sn')},wage:g('wg')||2700,stage:+$('#stg').value||1,gas:$('#gas').value.trim(),jn:fmtP(parseP($('#jn').value)).replace(/~/g,'-')};
   BR.forEach(b=>n.base[b]=g('b'+b));VEN.forEach(([k])=>n.price[k]={v:g('p'+k+'v'),n:g('p'+k+'n')});
   try{if(await gpost({action:'settings',doc:n})){S=n;toast('設定已儲存到雲端硬碟')}strip()}catch(e){toast('儲存失敗')}}
 function view(){tabs();let h;try{h={rec,ovw,stat,list,set:sett}[tab]()}catch(e){h=`<div class="card low"><b>畫面載入錯誤：${esc(e.message)}</b></div>`}$('#main').innerHTML=h;if(tab==='rec')try{hint()}catch(e){}strip()}

@@ -578,6 +578,25 @@ function cementStockFromCloud(data){
  });
  return st;
 }
+// ── 交接樁兩側（從水泥網站的施工記錄推算；填寫時選滯洪池側或建物側，舊記錄沒選的依先後：先滯洪池側、再建物側）──
+const JN_DEF='198-211.459-487',JSD={p:'滯洪池側',b:'建物側'};let JSET=new Set(),JSIDE={};
+function jParse(t){const r=new Set();String(t||'').split(/[.,，、;；\s]+/).forEach(x=>{x=x.replace(/^[Pp]/,'');const m=x.match(/^(\d+)[-~－～](\d+)$/);if(m){let a=+m[1],b=+m[2];if(a>b)[a,b]=[b,a];if(b-a<=300)for(let k=a;k<=b;k++)r.add(k)}else if(/^\d+$/.test(x))r.add(+x)});return[...r]}
+const jOpen=e=>e&&e.k==='q1'&&!e.done;
+function jAuto(o,f){if(f==='q2'){if(jOpen(o.p))return'p';if(jOpen(o.b))return'b'}return !o.p?'p':!o.b?'b':'p'}
+function jSidesFromCloud(data){const st0=+(data.settings||{}).stage||1,jn=(data.settings||{}).jn,js=new Set(jParse(jn==null?JN_DEF:jn)),m={};
+ Object.keys(data.days||{}).sort().forEach(d=>{const x=data.days[d]||{},st=+x.stg||st0;
+  Object.entries(x.g||{}).forEach(([t,r])=>['q2','gp','q1'].forEach(f=>jParse(r[f]).forEach(n=>{if(!js.has(n))return;
+   const o=m[st+'_'+n]=m[st+'_'+n]||{},s=(r.sd&&JSD[r.sd[f]])?r.sd[f]:jAuto(o,f);
+   if(f==='q2'){if(jOpen(o[s])){o[s].done=true;o[s].d2=d}else o[s]={k:'q2',d,t,done:true}}
+   else o[s]={k:f,d,t,done:f==='gp'}})))});
+ const ch=JSON.stringify([...js])+JSON.stringify(m)!==JSON.stringify([...JSET])+JSON.stringify(JSIDE);
+ JSET=js;JSIDE=m;if(ch&&typeof jHalfPaint==='function')jHalfPaint()}
+// 每一側的顏色代碼（同樁的狀態）：一般補完=1綠、組模1待補=7黃、組模2補完=5紅、沒記錄=0灰
+const jCode=e=>!e?0:e.k==='gp'?1:e.done?5:7;
+function jSideHtml(n){if(!JSET.has(n))return'';const o=JSIDE[stage+'_'+n]||{},sh=d=>d?+d.slice(5,7)+'/'+ +d.slice(8):'';
+ const one=s=>{const e=o[s];if(!e)return JSD[s]+'：<span style="color:#8a94a6">尚未記錄</span>';
+  const kn=e.k==='gp'?'一般':e.k==='q2'?'組模2':e.done?'組模1→組模2':'組模1';return JSD[s]+'：'+(e.done?'<b style="color:#2b8a50">✓ 已補</b>':'<b style="color:#b7791f">修補中</b>')+' <small>'+sh(e.d)+(e.d2?'→'+sh(e.d2):'')+' '+e.t+'・'+kn+'</small>'};
+ return '<div style="margin:4px 0;padding:5px 8px;border-radius:7px;background:#eef4ff;border:1px solid #c9d8f2;font-size:13px">🔀 <b>交接樁</b>（兩側分一半顯示，總數仍算1支）・第'+stage+'層<br>'+one('p')+'<br>'+one('b')+'</div>'}
 let cementSyncBusy=false;
 async function syncCementStacks(){
  if(cementSyncBusy)return;
@@ -585,7 +604,8 @@ async function syncCementStacks(){
  try{
   // 直接使用同一個 Apps Script 專案的 apiGet('days')，不走舊公開網址。
   const response=await cloudFetch('local?what=days',{cache:'no-store'});
-  const stock=cementStockFromCloud(await response.json());
+  const cdata=await response.json(),stock=cementStockFromCloud(cdata);
+  try{jSidesFromCloud(cdata)}catch(e){console.warn('交接樁資料讀取失敗',e)}
   const warning=document.getElementById('cementSyncWarning');if(warning)warning.remove();
   cementSites.forEach(site=>{
    const count=stock[site.zone];
@@ -645,7 +665,23 @@ const tpObjs=[],tpSet=new Set(TEST_PIPES);let tpShow=true;
 })();
 let mode='repair';
 const counts=()=>{const c={0:0,1:0,5:0,7:0};LS[stage-1].forEach(s=>c[s]++);return c};
-function paint(){PILES.forEach((p,i)=>{for(let j=0;j<NL;j++)segs[j].setColorAt(i,new THREE.Color(mode=='repair'?(j<4?PC[LS[j][i]]:NEU):DC[p[4]]))});segs.forEach(m=>m.instanceColor.needsUpdate=true);legend();cards()}
+function paint(){PILES.forEach((p,i)=>{for(let j=0;j<NL;j++)segs[j].setColorAt(i,new THREE.Color(mode=='repair'?(j<4?PC[LS[j][i]]:NEU):DC[p[4]]))});segs.forEach(m=>m.instanceColor.needsUpdate=true);legend();cards();jHalfPaint()}
+// ── 交接樁分一半：在樁身外面包兩片半圓柱，朝滯洪池那半邊顯示滯洪池側狀態、另一半顯示建物側狀態（只在該層有水泥網站記錄時顯示）──
+var jHalfGroup=new THREE.Group();jHalfGroup.name='CDC_交接樁半邊';S.add(jHalfGroup);
+var jHalfGeo=new THREE.CylinderGeometry(.43,.43,1,12,1,false,-Math.PI/2,Math.PI),jHalfMat={};
+const jHM=c=>jHalfMat[c]||(jHalfMat[c]=lam(PC[c]));
+function jPondDir(i){const p=PILES[i],a=PILES[Math.max(0,i-1)],b=PILES[Math.min(PILES.length-1,i+1)];
+ let tx=b[1]-a[1],tz=b[2]-a[2];const L=Math.hypot(tx,tz)||1;tx/=L;tz/=L;let nx=-tz,nz=tx;
+ const isPond=(x,z)=>cells.some(c=>(c.t==='pl'||c.t==='pr')&&x>c.xa&&x<c.xb&&z>c.za&&z<c.zb);
+ for(const r of [1.5,3,5]){const A=isPond(p[1]+nx*r,p[2]+nz*r),B=isPond(p[1]-nx*r,p[2]-nz*r);if(A&&!B)break;if(B&&!A){nx=-nx;nz=-nz;break}}
+ return Math.atan2(nx,nz)}
+var jDirCache={};
+function jHalfPaint(){if(!jHalfGroup||!jHalfGeo)return;jHalfGroup.clear();if(mode!=='repair')return;
+ PILES.forEach((p,i)=>{if(!JSET.has(p[0]))return;const tp=p[3]/100,bt=p[4]/100,d=DEP[zt[i]],bd=[0,d[0],d[1],d[2],d[3]];
+  if(jDirCache[i]==null)jDirCache[i]=jPondDir(i);const ang=jDirCache[i];
+  for(let j=0;j<4;j++){const o=JSIDE[(j+1)+'_'+p[0]];if(!o||(!o.p&&!o.b))continue;
+   const hi=Math.min(tp,-bd[j]),lo=Math.max(bt,-bd[j+1]);if(hi-lo<=.01)continue;
+   [['p',0],['b',Math.PI]].forEach(([s,rot])=>{const m=new THREE.Mesh(jHalfGeo,jHM(jCode(o[s])));m.position.set(p[1],(hi+lo)/2,p[2]);m.scale.set(1,hi-lo,1);m.rotation.y=ang+rot;m.castShadow=true;m.userData.pileIndex=i;jHalfGroup.add(m)})}})}
 function legend(){const c=counts();document.getElementById('lg').innerHTML=mode=='repair'?
  '<b>第'+stage+'層補樁</b><i style="background:#45d17c"></i>已補完 '+c[1]+'<i style="background:#ff6b6b"></i>已補兩次 '+c[5]+(c[7]?'<i style="background:#ffc247"></i>修補中 '+c[7]:'')+'<i style="background:#c2cbdc"></i>未標記 '+c[0]+(tpShow?'<i style="background:#e0262b"></i>試驗管 '+TEST_PIPES.length+' 支':'')+'<br><b>分區</b><i style="background:#8fdcab"></i>完成<i style="background:#ffb36b"></i>進行中<i style="background:#f3f5f9;border:1px solid #ccd"></i>未開挖<i style="background:#9cc8ff"></i>預覽<br><small>移工會自動站在最新補樁位置；拖曳怪手到新格＝原格完成、新格開挖</small>':
  '<b>樁底高程</b>'+Object.keys(DC).sort((a,b)=>a-b).map(k=>'<i style="background:#'+DC[k].toString(16).padStart(6,'0')+'"></i>GL'+(k/100).toFixed(2)+'m('+dcnt[k]+'支)').join('')}
@@ -1115,7 +1151,7 @@ function dragEnd(){const d=drag,x=d.x;drag=null;let ch='';if(d.kind=='g'){x.held
  // 拖曳移工只改變站的位置，不再自動把樁標記為補完（要改狀態請點樁號後按按鈕）
  saveSt();cards();if(ch)pushH(ch)}
 function showPile(i){const p=PILES[i];inf.style.display='block';
- inf.innerHTML='<b>P'+p[0]+'</b>('+TN[zt[i]]+')<br>樁底 GL'+(p[4]/100).toFixed(2)+'m・樁頂 GL'+(p[3]/100).toFixed(2)+'m<br>樁身長 '+((p[3]-p[4])/100).toFixed(2)+'m'+(tpSet.has(p[0])?'<br><b style="color:#c41d22">🧪 有試驗管</b>':'')+'<br>第'+stage+'層：<b>'+SN[LS[stage-1][i]]+'</b><br>'+[[0,'未標記'],[1,'已補完'],[5,'已補兩次']].map(b=>'<span class="b'+(LS[stage-1][i]==b[0]?' on':'')+'" data-k="'+b[0]+'">'+b[1]+'</span>').join('')+'<br>'+(()=>{if(LS[stage-1][i]==0)return'';if(p[0]<=83)return'<span style="color:#2b6b44">補樁日期：<b>2026-10-31</b></span><br>';const m=META[stage+'_'+p[0]];return m&&m[0]?'<span style="color:#2b6b44">補樁日期：<b>'+m[0]+'</b><br>施工組別：<b>'+(m[1]||'—')+'</b></span><br>':''})()+'<small>各層：'+LS.map(l=>SN2[l[i]]).join(' / ')+'</small>';
+ inf.innerHTML='<b>P'+p[0]+'</b>('+TN[zt[i]]+')<br>樁底 GL'+(p[4]/100).toFixed(2)+'m・樁頂 GL'+(p[3]/100).toFixed(2)+'m<br>樁身長 '+((p[3]-p[4])/100).toFixed(2)+'m'+(tpSet.has(p[0])?'<br><b style="color:#c41d22">🧪 有試驗管</b>':'')+'<br>第'+stage+'層：<b>'+SN[LS[stage-1][i]]+'</b><br>'+[[0,'未標記'],[1,'已補完'],[5,'已補兩次']].map(b=>'<span class="b'+(LS[stage-1][i]==b[0]?' on':'')+'" data-k="'+b[0]+'">'+b[1]+'</span>').join('')+'<br>'+(()=>{if(LS[stage-1][i]==0)return'';if(p[0]<=83)return'<span style="color:#2b6b44">補樁日期：<b>2026-10-31</b></span><br>';const m=META[stage+'_'+p[0]];return m&&m[0]?'<span style="color:#2b6b44">補樁日期：<b>'+m[0]+'</b><br>施工組別：<b>'+(m[1]||'—')+'</b></span><br>':''})()+jSideHtml(p[0])+'<small>各層：'+LS.map(l=>SN2[l[i]]).join(' / ')+'</small>';
  inf.insertAdjacentHTML('beforeend','<div style="margin-top:8px"><button id="cdcOpenPhotos" type="button" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:7px;background:#edf3ff;color:#2c4266;cursor:pointer">📷 施工前／後照片</button></div>');
  inf.querySelector('#cdcOpenPhotos').onclick=()=>cdcOpenPilePhotos(p[0]);
  inf.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{LS[stage-1][i]=+b.dataset.k;try{localStorage.setItem(LK,JSON.stringify(LS))}catch(e){}postSt(stage,i,+b.dataset.k);paint();pushH('P'+PILES[i][0]+' 第'+stage+'層→'+SN[LS[stage-1][i]]);showPile(i)})}
