@@ -202,6 +202,14 @@ const cj=v=>JSON.stringify(v,(k,o)=>o&&typeof o==='object'&&!Array.isArray(o)?Ob
 async function put(id,x){const j=await gpostR({action:'day',date:id,doc:x});if(!j)throw new Error('雲端連線失敗：'+(lastErr||'原因不明'));
   let sv=null;if(typeof j.saved==='string'){try{sv=JSON.parse(j.saved)}catch(e){}}else{const c=await pullCloud();sv=c&&c.days[id]}  // 舊版後端沒有回傳 saved 時，退回讀整份
   if(!sv||cj(sv)!==cj(x))throw new Error('雲端寫入驗證失敗');D[id]=x}
+// 改計價月份專用：每一天都先抓雲端最新內容，只改月份那一格，避免用畫面上的舊資料蓋掉別處登記的進料／用量
+async function putMonth(ds,f,m){if(busy)throw new Error('上一個動作還在處理，請稍候再試');busy=true;let n=0;
+  try{for(const d of ds){const c=await pullCloud();if(!c)throw new Error('讀不到雲端最新資料');
+      D=c.days;if(!D[d])continue;  // 那天已在別處刪除，不要寫回來
+      if((D[d][f]||'')!==m)await put(d,{...D[d],[f]:m});n++}
+    return n}
+  catch(e){throw new Error((ds.length>1?'已完成 '+n+'／'+ds.length+' 天，':'')+e.message)}
+  finally{busy=false}}
 async function gpostR(o){const ok=await gpost(o);return ok?lastJ:null}
 let cloudBad=0,busy=false,lastJ=null,lastErr='';
 async function gpost(o){if(!S.gas)return false;try{const r=await cloudFetch(S.gas,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(o)}),j=await r.json();if(!j.ok)throw new Error(j.error||'後端回傳失敗（未附原因）');lastJ=j;lastErr='';cloudBad=0;$('#sync').textContent='雲端硬碟已同步';return true}catch(e){cloudBad++;lastErr=(e&&e.message)||String(e);$('#sync').textContent='⚠ 雲端未儲存（暫存本機）';toast('⚠ 雲端硬碟儲存失敗：'+lastErr);return false}}
@@ -285,10 +293,10 @@ async function saveI(d){const i={};K.forEach(k=>i[k]=num($('#ei_'+k).value));
   try{await setIn(d,i);editI='';toast('已修改進料');if(!db)strip();view()}catch(e){toast('修改失敗，請再試一次')}}
 async function delI(d){if(busy)return;if(armI!==d){armI=d;view();return}
   busy=true;try{await setIn(d,{});armI='';toast('已刪除該日進料');if(!db)strip();view()}catch(e){toast('刪除失敗：'+e.message)}finally{busy=false}}
-async function setI(d,m){try{await put(d,{...D[d],ipm:m});toast('已更新計價月份');if(!db)strip()}catch(e){toast('更新失敗，請再試一次')}}
+async function setI(d,m){try{const n=await putMonth([d],'ipm',m);toast(n?'已更新計價月份':'這天的記錄已在別處刪除')}catch(e){toast('更新失敗：'+e.message)}strip();view()}
 async function bulkI(){const m=$('#im').value,ds=sel().filter(d=>iq(D[d])>0);
   if(!ds.length){toast('下表沒有進料日期');return}
-  try{for(const d of ds)await put(d,{...D[d],ipm:m});toast('已將 '+ds.length+' 天標記為'+(m?pmL(m)+'計價完畢':'未計價'));if(!db)strip();view()}catch(e){toast('標記失敗，請再試一次')}}
+  toast('處理中，請不要關閉頁面…');try{const n=await putMonth(ds,'ipm',m);toast('已將 '+n+' 天標記為'+(m?pmL(m)+'計價完畢':'未計價'))}catch(e){toast('標記未完成：'+e.message)}strip();view()}
 function list(){const ds=sel().sort().reverse(),amt=w=>w?(num(w)*S.wage).toLocaleString():'',cm=iso(new Date()).slice(0,7);
   const pms=[...new Set(Object.values(D).map(x=>x.pm).filter(Boolean))].sort();
   const head=`<div class="card">${rng()}<div class="row" style="margin-top:10px"><span class="mut">計價月份</span><select style="width:auto" onchange="pmf=this.value;view()"><option value="all">全部</option><option value="none" ${pmf==='none'?'selected':''}>未計價</option>${pms.map(m=>`<option value="${m}" ${pmf===m?'selected':''}>${pmL(m)}</option>`).join('')}</select>
@@ -314,7 +322,7 @@ function list(){const ds=sel().sort().reverse(),amt=w=>w?(num(w)*S.wage).toLocal
   <p class="mut">金額＝工數×${S.wage.toLocaleString()}。垂流第1次補的支數會標「（待N）」，填入第2次後才計入支數與用量差異；第1次用掉的包數照常扣庫存。點任一列可修改當天記錄。進料請看「進料統計」。</p>`}
 async function bulk(){const m=$('#bm').value,ds=sel();
   if(!ds.length){toast('下表沒有日期');return}
-  try{for(const d of ds)await put(d,{...D[d],pm:m});toast('已將 '+ds.length+' 天標記為'+(m?pmL(m)+'計價完畢':'未計價'));if(!db)strip();view()}catch(e){toast('標記失敗，請再試一次')}}
+  toast('處理中，請不要關閉頁面…');try{const n=await putMonth(ds,'pm',m);toast('已將 '+n+' 天標記為'+(m?pmL(m)+'計價完畢':'未計價'))}catch(e){toast('標記未完成：'+e.message)}strip();view()}
 async function saveFile(fn,data){let dl=null;try{dl=await window.claude.use('downloads')}catch(e){}
   if(dl){await dl.save({filename:fn,data});return}
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=fn;document.body.appendChild(a);a.click();a.remove()}
