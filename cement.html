@@ -146,7 +146,26 @@ function autoGP(k){const t=TEAMS[k],p='t'+k,g=$('#'+p+'gp'),n=Math.floor(num($('
     else{g.value='';g.dataset.auto='';if(sp)sp.textContent=''}}
   hint()}
 function pf(id,cid){delete $('#'+id).dataset.auto;const a=parseP($('#'+id).value),c=$('#'+cid);if(a.length&&c)c.value=a.length;const v=$('#'+id+'v');if(v)v.textContent=a.length?'共 '+a.length+' 支：'+fmtP(a):'';hint()}
-function pend(t,d){let n=0,a=0,pl=[];Object.keys(D).filter(k=>k<d).sort().forEach(k=>{const o=D[k].g?.[t];if(!o)return;const v=V(o),d2=parseP(o.q2),d1=parseP(o.q1);n=Math.max(0,n-v.c2)+v.c1;a=Math.max(0,a-v.p1)+v.a11+v.a21;pl=pl.filter(x=>!d2.includes(x));d1.forEach(x=>{if(!pl.includes(x))pl.push(x)})});pl.sort((x,y)=>x-y);return{n:Math.max(n,pl.length),a:f1(a),pl:fmtP(pl)}}
+// 組模1待補第2次：同一層同一支（交接樁分側）重複補組模1只算1支；S.clr[組別]=按 ✕ 關閉的日期，該日以前的待補不再提醒
+function pend(t,d){let n=0,a=0,op={};const W=walkSides(),cs=((S.clr||{})[t]||[]).filter(c=>c<=d).sort(),rs=()=>{n=0;a=0;op={}};
+  Object.keys(D).filter(k=>k<d).sort().forEach(k=>{while(cs.length&&cs[0]<=k){rs();cs.shift()}
+    const x=D[k],o=x.g?.[t];if(!o)return;const v=V(o),st=+x.stg||+S.stage||1,key=(f,p)=>st+'|'+p+'|'+(W.at[k+'|'+t+'|'+f+'|'+p]||'');
+    parseP(o.q2).forEach(p=>{const q=key('q2',p);if(op[q])delete op[q];else if(!W.js.has(p))Object.keys(op).filter(z=>z.split('|')[1]===String(p)).forEach(z=>delete op[z])});
+    n=Math.max(0,n-v.c2);a=Math.max(0,a-v.p1);if(!n&&!Object.keys(op).length)a=0;
+    let dup=0;parseP(o.q1).forEach(p=>{const q=key('q1',p);if(op[q])dup++;op[q]=p});n+=Math.max(0,v.c1-dup);a+=v.a11+v.a21});
+  if(cs.length)rs();const pl=[...new Set(Object.values(op))].sort((x,y)=>x-y);return{n:Math.max(n,Object.keys(op).length),a:f1(a),pl:fmtP(pl)}}
+function pdBox(k){const t=TEAMS[k],pd=PD[k];
+  if(pd.n>0)return `<div class="sg"><span style="flex:1">組模1尚有 <b>${pd.n}</b> 支待補第2次${pd.pl?'（樁號 <b>'+pd.pl+'</b>）':''}（垂流已用 ${pd.a} 包）</span><button type="button" aria-label="關閉這個提醒" onclick="clrPd(${k},true)">✕</button><button type="button" onclick="sug(${k})">帶入${pd.pl?'樁號與':''} ${pd.n} 支</button></div>`;
+  return ((S.clr||{})[t]||[]).includes(cur)?`<div class="mut">已關閉待補提醒 <button type="button" class="ghost" onclick="clrPd(${k},false)">復原</button></div>`:''}
+async function clrPd(k,on){if(busy)return;const t=TEAMS[k],pd=PD[k],d=cur;
+  if(on&&!confirm(t+' 組模1待補 '+pd.n+' 支'+(pd.pl?'（樁號 '+pd.pl+'）':'')+'，確定都已補完、不用再提醒嗎？\n\n只關閉提醒，不會改動庫存和施工記錄。'))return;
+  busy=true;try{const c=await pullCloud();if(!c)throw new Error('讀不到雲端最新資料');
+    const n={...S,...(c.settings||{})},l=new Set((n.clr||{})[t]||[]);on?l.add(d):l.delete(d);n.clr={...(n.clr||{}),[t]:[...l].sort()};
+    if(!(await gpost({action:'settings',doc:n})))throw new Error(lastErr||'雲端連線失敗');
+    const c2=await pullCloud();if(!c2||(((c2.settings||{}).clr||{})[t]||[]).includes(d)!==on)throw new Error('雲端沒有存到，請再試一次');
+    S={...S,...c2.settings};toast(on?'已關閉待補提醒':'已復原待補提醒');
+    if(tab==='rec'&&cur===d){PD[k]=pend(t,d);$('#pd'+k).innerHTML=pdBox(k);const e=$('#t'+k+'c2');if(e)e.placeholder=PD[k].n>0?'建議 '+PD[k].n:'';hint()}
+  }catch(e){toast('沒有完成：'+e.message)}finally{busy=false}}
 function sug(k){const e=$('#t'+k+'c2');if(e){e.value=PD[k]?.n||'';const q=$('#t'+k+'q2');if(q&&PD[k]?.pl){q.value=PD[k].pl;const v=$('#t'+k+'q2v');if(v)v.textContent='共 '+parseP(PD[k].pl).length+' 支：'+fmtP(parseP(PD[k].pl))}hint()}}
 function lnRow(l){l=l||{k:'out',b:'B1',n:'',who:''};const o=(v,t,c)=>`<option value="${v}" ${c===v?'selected':''}>${t}</option>`;
   return `<div class="row lnr" style="margin-bottom:6px"><select class="lk" style="width:auto">${o('out','借出',l.k)}${o('ret','歸還',l.k)}</select><select class="lb" style="width:auto">${BR.map(b=>o(b,NM[b],l.b)).join('')}</select><input class="ln" type="number" inputmode="decimal" min="0" step="any" placeholder="包數" value="${num(l.n)||''}" style="width:90px;flex:0 0 90px"><input class="lw" placeholder="經手人-單位（例：高德-FDA）" value="${esc(l.who)}" style="flex:1;width:auto"><button type="button" class="ghost" onclick="this.parentNode.remove()">✕</button></div>`}
@@ -166,7 +185,7 @@ function rec(){const x=D[cur]||{},i=x.in||{},g=G(x),v=n=>n?n:'';
     <div class="grid">${pin(p+'q1',o.q1,p+'c1')}<label>新補支數${inp(p+'c1',a.c1)}</label></div>${sb('q1')}
     <div id="v1${k}" ${s1?'':'hidden'}><div class="grid" style="margin-top:8px"><label>A1藍款${inp(p+'x1',a.a11)}</label><label>A2橘款${inp(p+'y1',a.a21)}</label></div></div>
     <div class="sb2">組模2・不垂流（第二次補，完成才計支數）</div>
-    ${pd.n>0?`<div class="sg">組模1尚有 <b>${pd.n}</b> 支待補第2次${pd.pl?'（樁號 <b>'+pd.pl+'</b>）':''}（垂流已用 ${pd.a} 包）<button type="button" onclick="sug(${k})">帶入${pd.pl?'樁號與':''} ${pd.n} 支</button></div>`:''}
+    <div id="pd${k}">${pdBox(k)}</div>
     <div class="grid" style="margin-top:8px">${pin(p+'q2',o.q2,p+'c2')}<label>完成支數${inp(p+'c2',a.c2,pd.n>0?'建議 '+pd.n:'')}</label></div>${sb('q2')}
     <div id="v2${k}" ${s2?'':'hidden'}><div class="grid" style="margin-top:8px"><label>B1優泥${inp(p+'m1',a.m1)}</label><label>B2櫻王${inp(p+'m2',a.m2)}</label><input id="${p}p1" type="hidden" value="${v(p1)}" ${p1?'data-t="1"':''}></div></div>
     <div class="hint" id="h${k}"></div></div>`};
@@ -367,7 +386,7 @@ function sett(){const inp=(id,v)=>`<input id="${id}" type="number" step="any" va
   <h3>工資（元／工）</h3><div class="grid"><label>1工 ＝${inp('wg',S.wage)}</label></div>
   <div class="row" style="margin-top:14px"><button class="pri" onclick="saveS()">儲存設定</button></div></div>`}
 async function saveS(){const g=id=>num($('#'+id).value);
-  const n={baseDate:$('#bd').value||S.baseDate,base:{},price:{},std:{v:g('sv'),n:g('sn')},wage:g('wg')||2700,stage:+$('#stg').value||1,gas:$('#gas').value.trim(),jn:fmtP(parseP($('#jn').value)).replace(/~/g,'-')};
+  const n={baseDate:$('#bd').value||S.baseDate,base:{},price:{},std:{v:g('sv'),n:g('sn')},wage:g('wg')||2700,stage:+$('#stg').value||1,gas:$('#gas').value.trim(),jn:fmtP(parseP($('#jn').value)).replace(/~/g,'-')};if(S.clr)n.clr=S.clr;
   BR.forEach(b=>n.base[b]=g('b'+b));VEN.forEach(([k])=>n.price[k]={v:g('p'+k+'v'),n:g('p'+k+'n')});
   try{if(await gpost({action:'settings',doc:n})){S=n;toast('設定已儲存到雲端硬碟')}strip()}catch(e){toast('儲存失敗')}}
 function view(){tabs();let h;try{h={rec,ovw,stat,list,set:sett}[tab]()}catch(e){h=`<div class="card low"><b>畫面載入錯誤：${esc(e.message)}</b></div>`}$('#main').innerHTML=h;if(tab==='rec')try{hint()}catch(e){}strip()}
