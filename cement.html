@@ -279,7 +279,10 @@ function ovw(){const c=calc();
   ${r.act?`<div class="kv">${r.grp?`<span>${GL(b)} 合計庫存</span><span>${f1(r.gs)} 包</span>`:''}<span>7天警戒門檻${r.grp?'（'+GL(b)+'）':''}</span><span>${f1(r.thr)} 包</span><span>近7天日均</span><span>${f1(r.avg)} 包</span><span>剩餘可用天數</span><span>${r.left==null?'—':f1(r.left)+' 天'}</span><span>建議補貨</span><span>${r.sug?r.sug+' 包':'無需補貨'}</span></div>`:'<div class="mut" style="margin-top:8px">僅顯示庫存，不警戒</div>'}</div>`}).join('')}</div>
   <p class="mut">庫存 = ${S.baseDate} 收工基準 + 之後進料 − 之後使用。A1、A2 都是垂流，合併計算（1包A2＝1包A1）；B1、B2 都是不垂流，合併計算（1包B2＝1包B1）。以「最近有用量那天」往前7日（含當日）的總用量作警戒門檻；借出／歸還會直接加減庫存${c.last?`；目前最近用量日為 ${md(c.last)}`:''}。</p>`}
 // 這天會影響庫存的進料與借還，用在明細標示與刪除提醒
-function stkTxt(x){const a=[],n=iq(x);if(n)a.push('進料 '+f1(n)+' 包');(x.ln||[]).forEach(l=>{if(num(l.n))a.push((l.k==='ret'?'歸還 ':'借出 ')+l.b+' '+f1(num(l.n))+' 包')});return a.join('、')}
+function stkTxt(x,noIn){const a=[],n=noIn?0:iq(x);if(n)a.push('進料 '+f1(n)+' 包');(x.ln||[]).forEach(l=>{if(num(l.n))a.push((l.k==='ret'?'歸還 ':'借出 ')+l.b+' '+f1(num(l.n))+' 包')});return a.join('、')}
+// 明細「進料」欄：總包數＋哪家廠商、垂流或不垂流
+function inTd(x){const n=x?iq(x):0;if(!n)return'<td class="vl"></td>';const l=[];VEN.forEach(([k,nm])=>[['v','垂'],['n','不垂']].forEach(([f,t])=>{const q=num(x.in?.[k+'_'+f]);if(q)l.push(nm+t+' '+f1(q))}));
+  return `<td class="vl"><b>${f1(n)}</b><br><span class="mut">${l.join('<br>')}</span></td>`}
 const inR=d=>(!from||d>=from)&&(!to||d<=to);
 const pmOk=d=>pmf==='all'||(pmf==='none'?!D[d].pm:D[d].pm===pmf);
 const ipOk=d=>ipf==='all'||(ipf==='none'?!D[d].ipm:D[d].ipm===ipf);
@@ -340,15 +343,15 @@ function list(){const ds=sel().sort().reverse(),amt=w=>w?(num(w)*S.wage).toLocal
   const rows=ds.map(d=>{const x=D[d],g=G(x),u=U(x),names=Object.keys(g),gn={},oc=`onclick="cur='${d}';tab='rec';view()"`;
     names.forEach(n=>gn[n]=N(g[n]));for(const k in T)T[k]+=u[k];
     names.forEach(n=>{TT[n]=TT[n]||Z();for(const k in TT[n])TT[n][k]+=gn[n][k]});
-    let h=`<tr class="cl" ${oc}><td>${md(d)}</td><td>${esc(names.join(' '))}</td>${cells(u)}<td class="vl">${dif(u)}</td>${ptd(pileTxt(g,d)||stkTxt(x))}<td>${pmL(x.pm)}</td></tr>`;
-    if(names.length>1)h+=names.map(n=>`<tr class="sub cl" ${oc}><td></td><td>└ ${esc(n)}</td>${cells(gn[n])}<td class="vl">${dif(gn[n])}</td><td></td><td></td></tr>`).join('');
+    let h=`<tr class="cl" ${oc}><td>${md(d)}</td><td>${esc(names.join(' '))}</td>${cells(u)}${inTd(x)}<td class="vl">${dif(u)}</td>${ptd(pileTxt(g,d)||stkTxt(x,true))}<td>${pmL(x.pm)}</td></tr>`;
+    if(names.length>1)h+=names.map(n=>`<tr class="sub cl" ${oc}><td></td><td>└ ${esc(n)}</td>${cells(gn[n])}${inTd()}<td class="vl">${dif(gn[n])}</td><td></td><td></td></tr>`).join('');
     return h}).join('');
-  const tn=TEAMS.filter(n=>TT[n]),H='<th>工數</th><th>金額($)</th><th class="vl">垂流支</th><th>A1</th><th>A2</th><th class="vl">不垂流支</th><th>B1</th><th>B2</th><th class="vl">用量差異</th>';
-  return head+`<div class="card wrap"><table><tr><th>日期</th><th>組別</th>${H}<th>樁號</th><th>計價月</th></tr>${rows}
-  <tr class="tot"><td>區間合計</td><td></td>${cells(T)}<td class="vl">${dif(T)}</td><td></td><td></td></tr></table>
+  const tn=TEAMS.filter(n=>TT[n]),tin=ds.reduce((a,d)=>a+iq(D[d]),0),H='<th>工數</th><th>金額($)</th><th class="vl">垂流支</th><th>A1</th><th>A2</th><th class="vl">不垂流支</th><th>B1</th><th>B2</th><th class="vl">用量差異</th>';
+  return head+`<div class="card wrap"><table><tr><th>日期</th><th>組別</th>${H.replace('<th class="vl">用量差異','<th class="vl">進料</th>$&')}<th>樁號</th><th>計價月</th></tr>${rows}
+  <tr class="tot"><td>區間合計</td><td></td>${cells(T)}<td class="vl">${tin?f1(tin):''}</td><td class="vl">${dif(T)}</td><td></td><td></td></tr></table>
   <h3>各組合計</h3><table><tr><th>組別</th>${H}</tr>${tn.map(n=>`<tr><td>${n}</td>${cells(TT[n])}<td class="vl">${dif(TT[n])}</td></tr>`).join('')}</table>
   <h3>依計價月份彙總（月底扣廠商用）</h3><table><tr><th>計價月份</th><th>日數</th><th>工數</th><th>金額($)</th></tr>${pmSum(ds).map(r=>`<tr><td>${pmL(r.k)}</td><td>${r.d}</td><td>${r.w}</td><td>${(r.w*S.wage).toLocaleString()}</td></tr>`).join('')}</table></div>
-  <p class="mut">金額＝工數×${S.wage.toLocaleString()}。垂流第1次補的支數會標「（待N）」，填入第2次後才計入支數與用量差異；第1次用掉的包數照常扣庫存。點任一列可修改當天記錄。進料請看「進料統計」。</p>`}
+  <p class="mut">金額＝工數×${S.wage.toLocaleString()}。垂流第1次補的支數會標「（待N）」，填入第2次後才計入支數與用量差異；第1次用掉的包數照常扣庫存。點任一列可修改當天記錄。進料金額與請款月份請看「進料統計」。</p>`}
 async function bulk(){const m=$('#bm').value,ds=sel();
   if(!ds.length){toast('下表沒有日期');return}
   toast('處理中，請不要關閉頁面…');try{const n=await putMonth(ds,'pm',m);toast('已將 '+n+' 天標記為'+(m?pmL(m)+'計價完畢':'未計價'))}catch(e){toast('標記未完成：'+e.message)}strip();view()}
