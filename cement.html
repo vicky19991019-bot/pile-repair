@@ -132,7 +132,14 @@ function walkSides(skip){const js=jSet(),m={},at={},seen={};
 function sideTxt(W,d,t,o){const g={};['gp','q1','q2'].forEach(f=>parseP(o[f]).forEach(n=>{const s=W.at[d+'|'+t+'|'+f+'|'+n];if(!s)return;(g[s]=g[s]||[]).push(n)}));
   return Object.keys(g).map(s=>fmtP([...new Set(g[s])].sort((a,b)=>a-b))+' '+sideNm(s)).join('、')}
 const fmtP=a=>{const r=[];let i=0;while(i<a.length){let j=i;while(j+1<a.length&&a[j+1]===a[j]+1)j++;r.push(j>i?a[i]+'~'+a[j]:String(a[i]));i=j+1}return r.join('.')};
-function lastP(t,d){let m=0;Object.keys(D).filter(k=>k<d).forEach(k=>{const o=D[k].g?.[t];if(!o)return;[...parseP(o.gp),...parseP(o.q1)].forEach(x=>{if(x>m)m=x})});return m}
+// 這組「最近一次有填樁號」的那天（不是歷來最大號，因為會跳區施作）
+function lastDay(t,d){const k=Object.keys(D).filter(k=>k<d&&D[k].g?.[t]&&(parseP(D[k].g[t].gp).length||parseP(D[k].g[t].q1).length)).sort().pop();if(!k)return null;
+  const o=D[k].g[t],a=[...new Set([...parseP(o.gp),...parseP(o.q1)])].sort((x,y)=>x-y);return{d:k,p:a[a.length-1],a}}
+function lastP(t,d){return lastDay(t,d)?.p||0}
+function lastTxt(t){const l=lastDay(t,cur);if(!l)return'';const j=sideTxt(walkSides(cur),l.d,t,D[l.d].g[t]);
+  return `<div class="sg"><span>${l.d===shift(cur,-1)?'昨天':'上次'} ${md(l.d)} 做到 <b>P${l.p}</b>（${fmtP(l.a)}${j?'；交接 '+j:''}）</span></div>`}
+// 手機數字鍵盤沒有「~」，按鈕直接插在游標位置，鍵盤不會收起來
+function insT(id){const e=$('#'+id),a=e.selectionStart??e.value.length,b=e.selectionEnd??a;e.setRangeText('~',a,b,'end');e.focus();e.dispatchEvent(new Event('input',{bubbles:true}))}
 function autoGP(k){const t=TEAMS[k],p='t'+k,g=$('#'+p+'gp'),n=Math.floor(num($('#'+p+'cn').value)),L=lastP(t,cur),sp=$('#'+p+'gpv');
   if(g&&(g.dataset.auto==='1'||!g.value.trim())){
     if(n>0&&n<=300&&L>0){const a=[];for(let i=1;i<=n;i++)a.push(L+i);g.value=fmtP(a);g.dataset.auto='1';if(sp)sp.textContent='自動帶入 共 '+n+' 支：'+fmtP(a)+'（可直接修改）'}
@@ -146,13 +153,14 @@ function lnRow(l){l=l||{k:'out',b:'B1',n:'',who:''};const o=(v,t,c)=>`<option va
 function addLn(){$('#lnb').insertAdjacentHTML('beforeend',lnRow())}
 function rec(){const x=D[cur]||{},i=x.in||{},g=G(x),v=n=>n?n:'';
   const inp=(id,val,ph)=>`<input id="${id}" type="number" inputmode="decimal" min="0" step="any" value="${v(val)}" ${ph?`placeholder="${ph}"`:''} oninput="hint()">`;
-  const pin=(id,val,cid)=>{const a=parseP(val);return `<label>樁號（例：10.12.13.15 或 10-13）<input id="${id}" type="text" inputmode="decimal" autocomplete="off" value="${esc(val||'')}" placeholder="10.12.13.15" oninput="pf('${id}','${cid}')"><span class="mut" id="${id}v">${a.length?'共 '+a.length+' 支：'+fmtP(a):''}</span></label>`};
+  const pin=(id,val,cid)=>{const a=parseP(val);return `<label>樁號（例：10.12.13 或 10~13）<span style="display:flex;gap:6px"><input id="${id}" type="text" inputmode="decimal" autocomplete="off" value="${esc(val||'')}" placeholder="10~13" oninput="pf('${id}','${cid}')" style="flex:1;min-width:0"><button type="button" aria-label="插入 ~（到）" onpointerdown="event.preventDefault()" onclick="event.preventDefault();insT('${id}')" style="flex:0 0 52px;font-size:20px;font-weight:700">~</button></span><span class="mut" id="${id}v">${a.length?'共 '+a.length+' 支：'+fmtP(a):''}</span></label>`};
   const team=(t,k)=>{const o=g[t]||{},a=V(o),p='t'+k,pd=pend(t,cur);PD[k]=pd;const sb=f=>`<div id="${p}${f}S" data-v="${esc(o.sd?.[f]||'')}"></div>`;
     const p1=a.p1||'',sg=num(o.cn)>0||num(o.B1)+num(o.B2)>0,s1=a.c1>0||a.a11+a.a21>0,s2=a.c2>0||a.m1+a.m2>0;
     return `<div class="team" style="--tc:${TC[t]}"><div class="th">${t}</div>
     <div class="grid"><label>移工人數（工）${inp(p+'w',o.w)}</label></div>
+    ${lastTxt(t)}
     <div class="sb2">一般組模・不垂流（直接補完，算支數）</div>
-    <div class="grid">${pin(p+'gp',o.gp,p+'cn')}<label>支數（輸入後自動帶入樁號）<input id="${p}cn" type="number" inputmode="numeric" min="0" step="1" value="${v(o.cn)}" oninput="autoGP(${k})"><span class="mut">${lastP(t,cur)?'上次做到 P'+lastP(t,cur)+'，下一支 P'+(lastP(t,cur)+1):'尚無先前樁號'}</span></label></div>${sb('gp')}
+    <div class="grid">${pin(p+'gp',o.gp,p+'cn')}<label>支數（輸入後自動帶入樁號）<input id="${p}cn" type="number" inputmode="numeric" min="0" step="1" value="${v(o.cn)}" oninput="autoGP(${k})"><span class="mut">${lastP(t,cur)?'會從 P'+(lastP(t,cur)+1)+' 接著帶入':'尚無先前樁號'}</span></label></div>${sb('gp')}
     <div id="vg${k}" ${sg?'':'hidden'}><div class="grid" style="margin-top:8px"><label>B1優泥${inp(p+'B1',o.B1)}</label><label>B2櫻王${inp(p+'B2',o.B2)}</label></div></div>
     <div class="sb2">組模1・垂流（第一次補，先不計支數）</div>
     <div class="grid">${pin(p+'q1',o.q1,p+'c1')}<label>新補支數${inp(p+'c1',a.c1)}</label></div>${sb('q1')}
