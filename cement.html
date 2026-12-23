@@ -138,8 +138,8 @@ function lastDay(t,d){const k=Object.keys(D).filter(k=>k<d&&D[k].g?.[t]&&(parseP
 function lastP(t,d){return lastDay(t,d)?.p||0}
 function lastTxt(t){const l=lastDay(t,cur);if(!l)return'';const j=sideTxt(walkSides(cur),l.d,t,D[l.d].g[t]);
   return `<div class="sg"><span>${l.d===shift(cur,-1)?'昨天':'上次'} ${md(l.d)} 做到 <b>P${l.p}</b>（${fmtP(l.a)}${j?'；交接 '+j:''}）</span></div>`}
-// 手機數字鍵盤沒有「~」，按鈕直接插在游標位置，鍵盤不會收起來
-function insT(id){const e=$('#'+id),a=e.selectionStart??e.value.length,b=e.selectionEnd??a;e.setRangeText('~',a,b,'end');e.focus();e.dispatchEvent(new Event('input',{bubbles:true}))}
+// 手機數字鍵盤沒有「~」，樁號欄按「,」就直接變成「~」；貼上的逗號則當成分隔（.）
+function cm(e,ev){if(!/[,，]/.test(e.value))return;const a=e.selectionStart,c=ev&&ev.inputType==='insertFromPaste'?'.':'~';e.value=e.value.replace(/[,，]/g,c);if(a!=null)e.setSelectionRange(a,a)}
 function autoGP(k){const t=TEAMS[k],p='t'+k,g=$('#'+p+'gp'),n=Math.floor(num($('#'+p+'cn').value)),L=lastP(t,cur),sp=$('#'+p+'gpv');
   if(g&&(g.dataset.auto==='1'||!g.value.trim())){
     if(n>0&&n<=300&&L>0){const a=[];for(let i=1;i<=n;i++)a.push(L+i);g.value=fmtP(a);g.dataset.auto='1';if(sp)sp.textContent='自動帶入 共 '+n+' 支：'+fmtP(a)+'（可直接修改）'}
@@ -153,7 +153,7 @@ function lnRow(l){l=l||{k:'out',b:'B1',n:'',who:''};const o=(v,t,c)=>`<option va
 function addLn(){$('#lnb').insertAdjacentHTML('beforeend',lnRow())}
 function rec(){const x=D[cur]||{},i=x.in||{},g=G(x),v=n=>n?n:'';
   const inp=(id,val,ph)=>`<input id="${id}" type="number" inputmode="decimal" min="0" step="any" value="${v(val)}" ${ph?`placeholder="${ph}"`:''} oninput="hint()">`;
-  const pin=(id,val,cid)=>{const a=parseP(val);return `<label>樁號（例：10.12.13 或 10~13）<span style="display:flex;gap:6px"><input id="${id}" type="text" inputmode="decimal" autocomplete="off" value="${esc(val||'')}" placeholder="10~13" oninput="pf('${id}','${cid}')" style="flex:1;min-width:0"><button type="button" aria-label="插入 ~（到）" onpointerdown="event.preventDefault()" onclick="event.preventDefault();insT('${id}')" style="flex:0 0 52px;font-size:20px;font-weight:700">~</button></span><span class="mut" id="${id}v">${a.length?'共 '+a.length+' 支：'+fmtP(a):''}</span></label>`};
+  const pin=(id,val,cid)=>{const a=parseP(val);return `<label>樁號（按「,」會變成「~」）<input id="${id}" type="text" inputmode="decimal" autocomplete="off" value="${esc(val||'')}" placeholder="10~13 或 10.12.13" oninput="cm(this,event);pf('${id}','${cid}')"><span class="mut" id="${id}v">${a.length?'共 '+a.length+' 支：'+fmtP(a):''}</span></label>`};
   const team=(t,k)=>{const o=g[t]||{},a=V(o),p='t'+k,pd=pend(t,cur);PD[k]=pd;const sb=f=>`<div id="${p}${f}S" data-v="${esc(o.sd?.[f]||'')}"></div>`;
     const p1=a.p1||'',sg=num(o.cn)>0||num(o.B1)+num(o.B2)>0,s1=a.c1>0||a.a11+a.a21>0,s2=a.c2>0||a.m1+a.m2>0;
     return `<div class="team" style="--tc:${TC[t]}"><div class="th">${t}</div>
@@ -251,7 +251,7 @@ async function save(){if(busy)return;busy=true;const before=derive(),q=id=>num($
   const ln=[...document.querySelectorAll('#lnb .lnr')].map(r=>({k:r.querySelector('.lk').value,b:r.querySelector('.lb').value,n:num(r.querySelector('.ln').value),who:r.querySelector('.lw').value.trim()})).filter(l=>l.n>0);
   if(ln.length)x.ln=ln;
   try{await put(cur,x);const m=await sync3d(before);if(!cloudBad)toast('已儲存到雲端硬碟'+m);strip();view()}catch(e){toast('儲存失敗：'+e.message)}finally{busy=false}}
-async function del(){if(busy)return;const b=$('#dl');if(!arm){arm=true;b.textContent='再按一次確認刪除';return}
+async function del(){if(busy)return;const b=$('#dl'),sk=stkTxt(D[cur]||{});if(sk){if(!confirm(md(cur)+' 這天有'+sk+'，刪掉會影響庫存。\n\n確定要刪除整天的記錄嗎？'))return}else if(!arm){arm=true;b.textContent='再按一次確認刪除';return}
   busy=true;try{const before=derive();await rmDay(cur);const m3=await sync3d(before);arm=false;toast('已刪除'+m3);strip();view()}catch(e){toast('刪除未完成：'+e.message)}finally{busy=false}}
 function ovw(){const c=calc();
   const low=BR.filter(b=>c[b].s==='low'||c[b].s==='neg');
@@ -259,6 +259,8 @@ function ovw(){const c=calc();
   `<div class="grid">${BR.map(b=>{const r=c[b];return `<div class="card ${r.s==='low'||r.s==='neg'?'low':''}"><div class="mut">${NM[b]}</div><div class="big ${r.s}">${f1(r.stock)} 包</div><div class="${r.s}">${ST[r.s]}</div>
   ${r.act?`<div class="kv">${r.grp?`<span>${GL(b)} 合計庫存</span><span>${f1(r.gs)} 包</span>`:''}<span>7天警戒門檻${r.grp?'（'+GL(b)+'）':''}</span><span>${f1(r.thr)} 包</span><span>近7天日均</span><span>${f1(r.avg)} 包</span><span>剩餘可用天數</span><span>${r.left==null?'—':f1(r.left)+' 天'}</span><span>建議補貨</span><span>${r.sug?r.sug+' 包':'無需補貨'}</span></div>`:'<div class="mut" style="margin-top:8px">僅顯示庫存，不警戒</div>'}</div>`}).join('')}</div>
   <p class="mut">庫存 = ${S.baseDate} 收工基準 + 之後進料 − 之後使用。A1、A2 都是垂流，合併計算（1包A2＝1包A1）；B1、B2 都是不垂流，合併計算（1包B2＝1包B1）。以「最近有用量那天」往前7日（含當日）的總用量作警戒門檻；借出／歸還會直接加減庫存${c.last?`；目前最近用量日為 ${md(c.last)}`:''}。</p>`}
+// 這天會影響庫存的進料與借還，用在明細標示與刪除提醒
+function stkTxt(x){const a=[],n=iq(x);if(n)a.push('進料 '+f1(n)+' 包');(x.ln||[]).forEach(l=>{if(num(l.n))a.push((l.k==='ret'?'歸還 ':'借出 ')+l.b+' '+f1(num(l.n))+' 包')});return a.join('、')}
 const inR=d=>(!from||d>=from)&&(!to||d<=to);
 const pmOk=d=>pmf==='all'||(pmf==='none'?!D[d].pm:D[d].pm===pmf);
 const ipOk=d=>ipf==='all'||(ipf==='none'?!D[d].ipm:D[d].ipm===ipf);
@@ -319,7 +321,7 @@ function list(){const ds=sel().sort().reverse(),amt=w=>w?(num(w)*S.wage).toLocal
   const rows=ds.map(d=>{const x=D[d],g=G(x),u=U(x),names=Object.keys(g),gn={},oc=`onclick="cur='${d}';tab='rec';view()"`;
     names.forEach(n=>gn[n]=N(g[n]));for(const k in T)T[k]+=u[k];
     names.forEach(n=>{TT[n]=TT[n]||Z();for(const k in TT[n])TT[n][k]+=gn[n][k]});
-    let h=`<tr class="cl" ${oc}><td>${md(d)}</td><td>${esc(names.join(' '))}</td>${cells(u)}<td class="vl">${dif(u)}</td>${ptd(pileTxt(g,d))}<td>${pmL(x.pm)}</td></tr>`;
+    let h=`<tr class="cl" ${oc}><td>${md(d)}</td><td>${esc(names.join(' '))}</td>${cells(u)}<td class="vl">${dif(u)}</td>${ptd(pileTxt(g,d)||stkTxt(x))}<td>${pmL(x.pm)}</td></tr>`;
     if(names.length>1)h+=names.map(n=>`<tr class="sub cl" ${oc}><td></td><td>└ ${esc(n)}</td>${cells(gn[n])}<td class="vl">${dif(gn[n])}</td><td></td><td></td></tr>`).join('');
     return h}).join('');
   const tn=TEAMS.filter(n=>TT[n]),H='<th>工數</th><th>金額($)</th><th class="vl">垂流支</th><th>A1</th><th>A2</th><th class="vl">不垂流支</th><th>B1</th><th>B2</th><th class="vl">用量差異</th>';
